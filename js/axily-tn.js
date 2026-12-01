@@ -390,8 +390,14 @@ window.AX_PROMO = (function () {
     }
     precios();
   }
+  // 1/12 (usuario: "el reloj dejalo solo por 24hs corriendo"): cuenta lo que queda del día (hora de Argentina) con
+  // "Hoy quedan" y se reinicia a las 00:00. El último día, el fin del día es el fin de la promo: ahí dice "Termina en".
+  function finDelDia(t) { var dia = 24 * 3600 * 1000, ar = 3 * 3600 * 1000; return Math.floor((t - ar) / dia) * dia + dia - 1000 + ar; }
   function reloj() {
-    var s = Math.floor(Math.max(0, P.fin - Date.now()) / 1000);
+    var fin = Math.min(finDelDia(Date.now()), P.fin), ultimo = fin >= P.fin;
+    var s = Math.floor(Math.max(0, fin - Date.now()) / 1000);
+    $$("[data-liq-etq]").forEach(function (el) { el.textContent = ultimo ? "Termina en" : "Hoy quedan"; });
+    $$("[data-liq-etq-min]").forEach(function (el) { el.textContent = ultimo ? "termina en" : "hoy quedan"; });
     $$("[data-liq-hasta]").forEach(function (el) { el.textContent = diaYFecha(P.fin); });
     var h = dos(Math.floor(s / 3600)), mi = dos(Math.floor(s / 60) % 60), se = dos(s % 60);
     $$("[data-liq-reloj]").forEach(function (el) { el.textContent = h + ":" + mi + ":" + se; });
