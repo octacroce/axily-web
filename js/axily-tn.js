@@ -1,6 +1,17 @@
 /* Axily en Tienda Nube (Ipanema): interacciones de nuestras secciones (vanilla JS, sin dependencias).
    El precio sale de la ficha real del producto (data-variants de la sección nativa, que queda oculta)
    y el botón de compra usa el formulario nativo, así el carrito, el checkout y los píxeles son los de Tienda Nube. */
+
+/* 1/12 (usuario: "ok hacelo"): PACK 4x2 del martes 1/12 al viernes 4/12 a las 23:59, hora de Argentina. Llegaron 200 cajas.
+   Mientras dura: 1 caja al precio de la ficha · 2 cajas con 17% OFF cada una · 4 cajas al precio de 2. Envío gratis y 3 cuotas
+   sin interés solo con las 4. Cuando termina, la página vuelve sola a precio de lista (lo que lleva data-liq-no).
+   Para mirarla antes de que empiece: ?verliq=1. Para cortarla antes: cambiar FIN, commit, push y subir las plantillas. */
+window.AX_PROMO = (function () {
+  var INI = Date.parse("2026-12-01T00:00:00-03:00"), FIN = Date.parse("2026-12-04T23:59:59-03:00");
+  var forzar = /[?&]verliq=1(&|$)/.test(location.search);
+  return { ini: INI, fin: FIN, activa: function () { var a = Date.now(); return a <= FIN && (forzar || a >= INI); } };
+})();
+
 (function () {
   "use strict";
   window.AX_OK = true;
@@ -42,18 +53,55 @@
   if (!(PRECIO_ANTES >= PRECIO * 1.05 && PRECIO_ANTES <= PRECIO * 3)) PRECIO_ANTES = 0;
   var TRANSF = 0.9;
 
-  /* ---------- promociones (21/11: opción B, sin descuentos por cantidad) ----------
-     n cajas = n × el precio de la ficha · -10% con transferencia (lo aplica Tienda Nube en el checkout)
-     Llevando 3: envío gratis y 3 cuotas sin interés (de una caja cada una). Con 1 o 2 cajas, el envío lo paga el cliente */
-  var EMPUJON = "Llevando 3: envío gratis y 3 cuotas sin interés";
-  function cuotasPara(n) { return n >= 3 ? 3 : 0; }
+  /* ---------- stock real (1/12: "Quedan X de 200") ----------
+     Sale de data-variants de nuestro producto (en la portada, del "producto destacado"). Sin control de stock en Tienda Nube
+     viene null: ahí se muestra lo que lleva data-stock-no. Con 0 (o sin variantes disponibles), "agotado". */
+  var STOCK = null, AGOTADO = false;
+  if (ficha) {
+    try {
+      var todas = (JSON.parse(ficha.getAttribute("data-variants")) || []).filter(function (v) {
+        return !CONF.productoId || v.product_id === CONF.productoId;
+      });
+      if (todas.length) {
+        if (typeof todas[0].stock === "number") STOCK = Math.max(0, todas[0].stock);
+        AGOTADO = STOCK === 0 || !todas.some(function (v) { return v.available; });
+      }
+    } catch (e) { STOCK = null; }
+  }
+  // con el stock completo (200 de 200) queda "Solo 200 cajas"; "Quedan X de 200" aparece con la primera venta
+  var STOCK_TOTAL = CONF.stockTotal || 200;
+  $$("[data-stock]").forEach(function (el) { el.textContent = STOCK === null ? "" : STOCK.toLocaleString("es-AR"); });
+  $$("[data-stock-si]").forEach(function (el) { el.hidden = !(STOCK > 0 && STOCK < STOCK_TOTAL) || AGOTADO; });
+  $$("[data-stock-no]").forEach(function (el) { el.hidden = !(STOCK === null || STOCK >= STOCK_TOTAL) || AGOTADO; });
+  $$("[data-agotado]").forEach(function (el) { el.hidden = !AGOTADO; });
+
+  /* ---------- promociones (1/12: PACK 4x2; las fechas están en window.AX_PROMO, arriba) ----------
+     Con la promo: 1 caja = el precio de la ficha · 2 cajas = 17% OFF en cada una (Tienda Nube: "17% OFF comprando 2 o más")
+     · 4 cajas = 4x2 (Tienda Nube: "Llevá 4, pagá 2"). Sin la promo, cada caja a precio de lista.
+     Envío gratis y 3 cuotas sin interés desde CONF.envioGratis (el mínimo que está en Tienda Nube): con la promo, solo el pack.
+     −10% con transferencia (lo aplica Tienda Nube en el checkout). */
+  var PACK = 4, DESC2 = typeof CONF.desc2 === "number" ? CONF.desc2 : 0.17, GRATIS_DESDE = CONF.envioGratis || 50000;
+  function promoActiva() { return !!(window.AX_PROMO && window.AX_PROMO.activa()); }
+  function total(n) {
+    if (!promoActiva() || n < 2) return n * PRECIO;
+    if (n === PACK) return 2 * PRECIO;
+    return Math.round(n * PRECIO * (1 - DESC2));
+  }
+  function conBeneficios(n) { return total(n) >= GRATIS_DESDE; }
+  function empujon() {
+    return promoActiva() ? "Llevando 4: envío gratis y 3 cuotas sin interés" : "Desde " + plata(GRATIS_DESDE) + ": envío gratis y 3 cuotas sin interés";
+  }
+  function cuotasPara(n) { return conBeneficios(n) ? 3 : 0; }
   function textoCuotas(n, t, corto) {
     var c = cuotasPara(n);
     return c ? c + " cuotas" + (corto ? "" : " sin interés") + " de " + plata(t / c) : "";
   }
-  function total(n) { return n * PRECIO; }
-  // portada: la tabla de precios se arma con el mismo precio que la ficha
-  $$("[data-precio-cajas]").forEach(function (el) { el.textContent = plata(total(parseInt(el.getAttribute("data-precio-cajas"), 10))); });
+  // portada: la tabla de precios se arma con el mismo precio que la ficha (se repinta si la promo empieza o termina)
+  function pintarTabla() {
+    $$("[data-precio-cajas]").forEach(function (el) { el.textContent = plata(total(parseInt(el.getAttribute("data-precio-cajas"), 10))); });
+    $$("[data-precio-caja-pack]").forEach(function (el) { el.textContent = plata(total(PACK) / PACK); });
+  }
+  pintarTabla();
   // 21/11 (usuario): el precio de antes tachado y el % en el sello de Black Friday. Solo en la caja suelta, y solo si en
   // Tienda Nube hay precio promocional: si se lo sacan, desaparece solo.
   $$("[data-precio-antes]").forEach(function (el) { el.textContent = PRECIO_ANTES ? plata(PRECIO_ANTES) : ""; el.hidden = !PRECIO_ANTES; });
@@ -120,29 +168,32 @@
     var sel = ofertas.filter(function (o) { return o.checked; })[0];
     return sel ? parseInt(sel.value, 10) : 1;
   }
-  function textoCta(n) { return n === 1 ? "Quiero mi caja" : "Quiero mis " + n + " cajas"; }
+  function textoCta(n) { return AGOTADO ? "Se agotaron" : n === 1 ? "Quiero mi caja" : "Quiero mis " + n + " cajas"; }
   function pintarOferta() {
     var n = cajasElegidas(), t = total(n);
+    pintarTabla();
     $$(".ax-js-precio").forEach(function (el) { el.textContent = plata(t); });
     $$(".ax-js-transf").forEach(function (el) { el.textContent = plata(t * TRANSF); });
-    // 21/11: con 3, las cuotas; con 1 o 2, el empujón hacia las 3
-    $$(".ax-js-cuotas").forEach(function (el) { el.textContent = n >= 3 ? textoCuotas(n, t) : EMPUJON; el.closest("p").hidden = false; });
+    // 1/12: con el pack, las cuotas; con 1 o 2 cajas, el empujón hacia las 4
+    $$(".ax-js-cuotas").forEach(function (el) { el.textContent = cuotasPara(n) ? textoCuotas(n, t) : empujon(); el.closest("p").hidden = false; });
     $$(".ax-js-precio-etq").forEach(function (el) {
-      el.textContent = n + (n === 1 ? " caja · " : " cajas · ") + n * 10 + " días · " + (n >= 3 ? "envío gratis" : "+ envío");
+      el.textContent = n + (n === 1 ? " caja · " : " cajas · ") + n * 10 + " días · " + (conBeneficios(n) ? "envío gratis" : "+ envío");
     });
     $$(".ax-js-cta-texto").forEach(function (el) { el.textContent = textoCta(n); });
-    // 28/10: en la barra fija van solo las cuotas (cuántas cajas ya lo dice el botón), al lado de la franja del envío gratis.
-    // 21/11: con 1 o 2 cajas, "+ envío"
-    $$(".ax-js-sticky-detalle").forEach(function (el) { el.textContent = n >= 3 ? textoCuotas(n, t, true) : "+ envío"; el.hidden = !el.textContent; });
-    // cada tarjeta: su precio, sus cuotas y el precio por caja (28/10).
-    // 21/11, opción B: abajo del precio, "+ envío" con 1 o 2 cajas; en la de 3, "como pagar 1 caja por mes" (3 cuotas de una caja)
+    // 28/10: en la barra fija van solo las cuotas (cuántas cajas ya lo dice el botón). Sin envío gratis, "+ envío"
+    $$(".ax-js-sticky-detalle").forEach(function (el) { el.textContent = cuotasPara(n) ? textoCuotas(n, t, true) : "+ envío"; el.hidden = !el.textContent; });
+    // cada tarjeta: su precio, sus cuotas (o "+ envío") y el precio por caja
     ofertas.forEach(function (o) {
       var k = parseInt(o.value, 10), tk = total(k), card = o.closest(".ax-oferta");
       var p = $(".ax-js-card-precio", card), d = $(".ax-js-card-dia", card), u = $(".ax-js-card-unidad", card);
       if (p) p.textContent = plata(tk);
-      if (d) { d.textContent = k >= 3 ? textoCuotas(k, tk, true) : "+ envío"; d.hidden = !d.textContent; }
-      if (u) u.textContent = k === 3 ? "Como pagar 1 caja por\u00a0mes" : plata(tk / k) + " por caja";   // \u00a0: "por mes" no se corta
+      if (d) { d.textContent = cuotasPara(k) ? textoCuotas(k, tk, true) : "+ envío"; d.hidden = !d.textContent; }
+      if (u) u.textContent = plata(tk / k) + " por caja";
     });
+    // "Llevá 4 por $X más": la diferencia entre el pack y las 2 cajas
+    $$(".ax-js-sumar").forEach(function (el) { el.textContent = plata(total(PACK) - total(2)); });
+    // 1/12: sin stock, los botones de compra no hacen nada
+    $$("[data-agregar]").forEach(function (b) { b.disabled = AGOTADO; });
   }
   ofertas.forEach(function (o) { o.addEventListener("change", pintarOferta); });
   if (ofertas.length) pintarOferta();
@@ -304,70 +355,50 @@
   chequearCookies();
 })();
 
-/* ---------- 15/11 (usuario): cartel de la promo con reloj de 48 h (Black Friday desde el 20/11) ----------
-   Lo que lleva data-liq / data-liq-si se ve mientras dura la promo y data-liq-no cuando termina (hora de Argentina);
-   después la página vuelve sola a como estaba. Para mirarla antes: ?verliq=1 en la dirección.
-   21/11: opción B, sin descuentos. El botón compra lo que dice la opción elegida (1, 2 o 3 cajas); con 3, Tienda Nube da
-   envío gratis y 3 cuotas sin interés. Este bloque va igual en js/axily-tn.js de la tienda: se copia entero, en lugar del anterior. */
+/* ---------- cartel de la promo con reloj (15/11; 1/12: PACK 4x2 con fin fijo, el viernes 4/12 a las 23:59) ----------
+   Lo que lleva data-liq / data-liq-si se ve mientras dura la promo (window.AX_PROMO, arriba de todo) y data-liq-no cuando
+   termina (hora de Argentina): después la página vuelve sola a precio de lista. Para mirarla antes: ?verliq=1.
+   El botón compra lo que dice la opción elegida (1, 2 o 4 cajas); con 4, Tienda Nube da el 4x2, envío gratis y 3 cuotas. */
 (function () {
   "use strict";
-  // 17/11 (usuario): tramos de 48 h que se renuevan solos desde el lunes 16/11 00:00, sin fecha de fin.
-  // Para cortar la promo: FIN_PROMO = Date.parse("AAAA-MM-DDT23:59:59-03:00").
-  var INI = Date.parse("2026-11-16T00:00:00-03:00"), TRAMO = 48 * 3600 * 1000, FIN_PROMO = null;
-  // 17/11 (usuario): "Ya se llevaron 39 cajas desde el lunes" = cajas pagadas desde el lunes 16/11, según Tienda Nube.
-  // Es el único lugar donde está el número (pinta [data-liq-vendidas]). Con 0, la línea no se muestra.
-  var VENDIDAS = 91;
-  function finTramo() { var k = Math.max(1, Math.floor((Date.now() - INI) / TRAMO) + 1); return INI + k * TRAMO - 1000; }
+  var P = window.AX_PROMO;
+  var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
+  if (!P || !$$("[data-liq], [data-liq-si], [data-liq-no]").length) return;
   var DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   function diaYFecha(t) { var d = new Date(t - 3 * 3600 * 1000); return DIAS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1); }
-  function diaSiguiente(t) { var d = new Date(t + 1000 - 3 * 3600 * 1000); return DIAS[d.getUTCDay()]; }
-  var forzar = /[?&]verliq=1(&|$)/.test(location.search);
-  var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
   var dos = function (n) { return (n < 10 ? "0" : "") + n; };
-  if (!$$("[data-liq], [data-liq-si], [data-liq-no]").length) return;
-  function activa() { var a = Date.now(); return (FIN_PROMO === null || a <= FIN_PROMO) && (forzar || a >= INI); }
   function radio(v) { return $$('.ax-oferta input[name="oferta"]').filter(function (o) { return v ? o.value === v : o.checked; })[0]; }
   var estado = null;
   function precios() {
     if (!estado) return;
-    // 17/11: la barra fija dice cuántas cajas lleva la opción elegida (el botón compra eso, igual que el de arriba).
-    // 21/11: los precios y los textos de cada opción los pinta el selector de arriba; acá solo la barra fija
-    // y el cartel rojo al lado del precio ("Te ahorrás el envío"), que va solo con las 3 cajas
+    // la barra fija dice cuántas cajas lleva la opción elegida (el botón compra eso, igual que el de arriba);
+    // el cartel rojo al lado del precio ("4 al precio de 2") va solo con el pack
     var sel = radio(), n = sel ? parseInt(sel.value, 10) || 1 : 1;
     $$(".ax-js-liq-cajas").forEach(function (el) { el.textContent = n === 1 ? "1 caja" : n + " cajas"; });
     $$(".ax-js-liq-cta").forEach(function (el) { el.textContent = n === 1 ? "Quiero mi caja" : "Quiero mis " + n; });
-    $$("[data-liq-ahorro]").forEach(function (el) { el.hidden = n < 3; });
+    $$("[data-liq-ahorro]").forEach(function (el) { el.hidden = n !== 4; });
   }
   function aplicar() {
-    var on = activa();
+    var on = P.activa();
     if (on !== estado) {
       estado = on;
       document.documentElement.classList.toggle("ax-liq-on", on);
       $$("[data-liq], [data-liq-si]").forEach(function (el) { el.hidden = !on; });
       $$("[data-liq-no]").forEach(function (el) { el.hidden = on; });
-      $$("[data-liq-vendidas]").forEach(function (el) {     // 17/11: las cajas vendidas, desde VENDIDAS
-        el.textContent = String(VENDIDAS);
-        var linea = el.closest("[data-liq-si]");
-        if (linea && !(VENDIDAS > 0)) linea.hidden = true;
-      });
       var sel = radio();                       // que el selector se vuelva a pintar con o sin la promo
       if (sel) sel.dispatchEvent(new Event("change", { bubbles: true }));
     }
     precios();
   }
   function reloj() {
-    var fin = finTramo();
-    var s = Math.floor(Math.max(0, fin - Date.now()) / 1000);
-    $$("[data-liq-hasta]").forEach(function (el) { el.textContent = diaYFecha(fin); });
-    $$("[data-liq-vuelve]").forEach(function (el) { el.textContent = diaSiguiente(fin); });
+    var s = Math.floor(Math.max(0, P.fin - Date.now()) / 1000);
+    $$("[data-liq-hasta]").forEach(function (el) { el.textContent = diaYFecha(P.fin); });
     var h = dos(Math.floor(s / 3600)), mi = dos(Math.floor(s / 60) % 60), se = dos(s % 60);
     $$("[data-liq-reloj]").forEach(function (el) { el.textContent = h + ":" + mi + ":" + se; });
     $$("[data-liq-h]").forEach(function (el) { el.textContent = h; });
     $$("[data-liq-m]").forEach(function (el) { el.textContent = mi; });
     $$("[data-liq-s]").forEach(function (el) { el.textContent = se; });
   }
-  // 21/11: ya no hay pack de 4. Se sacó el paso que, en el clic de compra, pasaba la opción de 3 a 4 cajas:
-  // el botón manda al carrito lo que dice la opción elegida (1, 2 o 3).
   document.addEventListener("change", function (e) { if (e.target && e.target.name === "oferta") setTimeout(precios, 0); });
   document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-sumar]")) setTimeout(precios, 0); });
   aplicar();
