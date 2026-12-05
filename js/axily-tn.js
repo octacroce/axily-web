@@ -5,9 +5,11 @@
 /* 1/12 (usuario: "ok hacelo"): PACK 4x2 del martes 1/12 al viernes 4/12 a las 23:59, hora de Argentina. Llegaron 200 cajas.
    Mientras dura: 1 caja al precio de la ficha · 2 cajas con 17% OFF cada una · 4 cajas al precio de 2. Envío gratis y 3 cuotas
    sin interés solo con las 4. Cuando termina, la página vuelve sola a precio de lista (lo que lleva data-liq-no).
-   Para mirarla antes de que empiece: ?verliq=1. Para cortarla antes: cambiar FIN, commit, push y subir las plantillas. */
+   Para mirarla antes de que empiece: ?verliq=1. Para cortarla antes: cambiar FIN, commit, push y subir las plantillas.
+   5/12 (usuario: "más allá de que no la estemos publicitando, el 4x2 tiene que quedar"): FIN pasa al 4/1/2027, un día antes
+   del fin de la promo "Liquidación 4x2" de Tienda Nube (vigente hasta el 5/1/2027). Si se extiende allá, extender acá. */
 window.AX_PROMO = (function () {
-  var INI = Date.parse("2026-12-01T00:00:00-03:00"), FIN = Date.parse("2026-12-04T23:59:59-03:00");
+  var INI = Date.parse("2026-12-01T00:00:00-03:00"), FIN = Date.parse("2027-01-04T23:59:59-03:00");
   var forzar = /[?&]verliq=1(&|$)/.test(location.search);
   return { ini: INI, fin: FIN, activa: function () { var a = Date.now(); return a <= FIN && (forzar || a >= INI); } };
 })();
