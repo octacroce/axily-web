@@ -76,6 +76,8 @@ window.AX_PROMO = (function () {
   $$("[data-stock-si]").forEach(function (el) { el.hidden = !(STOCK > 0 && STOCK < STOCK_TOTAL) || AGOTADO; });
   $$("[data-stock-no]").forEach(function (el) { el.hidden = !(STOCK === null || STOCK >= STOCK_TOTAL) || AGOTADO; });
   $$("[data-agotado]").forEach(function (el) { el.hidden = !AGOTADO; });
+  // 9/12: el cartel dice "Liquidación" (sin la cantidad que queda) y "Se agotaron" en 0
+  $$("[data-agotado-no]").forEach(function (el) { el.hidden = AGOTADO; });
 
   /* ---------- promociones (1/12: PACK 4x2; las fechas están en window.AX_PROMO, arriba) ----------
      Con la promo: 1 caja = el precio de la ficha · 2 cajas = 17% OFF en cada una (Tienda Nube: "17% OFF comprando 2 o más")
@@ -176,6 +178,8 @@ window.AX_PROMO = (function () {
     pintarTabla();
     $$(".ax-js-precio").forEach(function (el) { el.textContent = plata(t); });
     $$(".ax-js-transf").forEach(function (el) { el.textContent = plata(t * TRANSF); });
+    // 9/12 (usuario): el tachado de noviembre: esas cajas a precio de lista, solo si la promo las abarata
+    $$(".ax-js-precio-lista").forEach(function (el) { var l = n * PRECIO; el.textContent = l > t ? plata(l) : ""; el.hidden = !(l > t); });
     // 1/12: con el pack, las cuotas; con 1 o 2 cajas, el empujón hacia las 4
     $$(".ax-js-cuotas").forEach(function (el) { el.textContent = cuotasPara(n) ? textoCuotas(n, t) : empujon(); el.closest("p").hidden = false; });
     $$(".ax-js-precio-etq").forEach(function (el) {
@@ -191,6 +195,8 @@ window.AX_PROMO = (function () {
       if (p) p.textContent = plata(tk);
       if (d) { d.textContent = cuotasPara(k) ? textoCuotas(k, tk, true) : "+ envío"; d.hidden = !d.textContent; }
       if (u) u.textContent = plata(tk / k) + " por caja";
+      var ls = $(".ax-js-card-lista", card);
+      if (ls) { var lk = k * PRECIO; ls.textContent = lk > tk ? plata(lk) : ""; ls.hidden = !(lk > tk); }
     });
     // "Llevá 4 por $X más": la diferencia entre el pack y las 2 cajas
     $$(".ax-js-sumar").forEach(function (el) { el.textContent = plata(total(PACK) - total(2)); });
